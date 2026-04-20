@@ -1,0 +1,172 @@
+{
+  "BACKDOOR_MALWARE": {
+    "color": "#ff4757",
+    "icon": "\ud83e\udda0",
+    "desc": "Backdoor/malware C2 traffic"
+  },
+  "BENIGN": {
+    "color": "#2ecc71",
+    "icon": "\u2705",
+    "desc": "Normal benign traffic"
+  },
+  "BROWSERHIJACKING": {
+    "color": "#e056fd",
+    "icon": "\ud83c\udf10",
+    "desc": "Browser session hijacking"
+  },
+  "COMMANDINJECTION": {
+    "color": "#ff4757",
+    "icon": "\ud83d\udcbb",
+    "desc": "OS command injection"
+  },
+  "DDOS-ACK_FRAGMENTATION": {
+    "color": "#ff6348",
+    "icon": "\ud83d\udca5",
+    "desc": "ACK fragmentation attack"
+  },
+  "DDOS-HTTP_FLOOD": {
+    "color": "#ff4757",
+    "icon": "\ud83c\udf10",
+    "desc": "HTTP flood DDoS attack"
+  },
+  "DDOS-ICMP_FLOOD": {
+    "color": "#ff4757",
+    "icon": "\ud83c\udf0a",
+    "desc": "ICMP flood DDoS attack"
+  },
+  "DDOS-ICMP_FRAGMENTATION": {
+    "color": "#ff6348",
+    "icon": "\ud83d\udca5",
+    "desc": "ICMP fragmentation attack"
+  },
+  "DDOS-PSHACK_FLOOD": {
+    "color": "#ff4757",
+    "icon": "\ud83c\udf0a",
+    "desc": "PSH+ACK flood DDoS attack"
+  },
+  "DDOS-RSTFINFLOOD": {
+    "color": "#ff4757",
+    "icon": "\ud83c\udf0a",
+    "desc": "RST/FIN flood DDoS attack"
+  },
+  "DDOS-SLOWLORIS": {
+    "color": "#ff6b81",
+    "icon": "\ud83d\udc0c",
+    "desc": "Slowloris connection exhaustion"
+  },
+  "DDOS-SYNONYMOUSIP_FLOOD": {
+    "color": "#ff4757",
+    "icon": "\ud83c\udf0a",
+    "desc": "Spoofed IP flood DDoS"
+  },
+  "DDOS-SYN_FLOOD": {
+    "color": "#ff4757",
+    "icon": "\ud83c\udf0a",
+    "desc": "SYN flood DDoS attack"
+  },
+  "DDOS-TCP_FLOOD": {
+    "color": "#ff4757",
+    "icon": "\ud83c\udf0a",
+    "desc": "TCP flood DDoS attack"
+  },
+  "DDOS-UDP_FLOOD": {
+    "color": "#ff4757",
+    "icon": "\ud83c\udf0a",
+    "desc": "UDP flood DDoS attack"
+  },
+  "DDOS-UDP_FRAGMENTATION": {
+    "color": "#ff6348",
+    "icon": "\ud83d\udca5",
+    "desc": "UDP fragmentation attack"
+  },
+  "DICTIONARYBRUTEFORCE": {
+    "color": "#e67e22",
+    "icon": "\ud83d\udd13",
+    "desc": "Dictionary brute force attack"
+  },
+  "DNS_SPOOFING": {
+    "color": "#9b59b6",
+    "icon": "\ud83c\udfad",
+    "desc": "DNS response spoofing"
+  },
+  "DOS-HTTP_FLOOD": {
+    "color": "#e74c3c",
+    "icon": "\ud83c\udf10",
+    "desc": "HTTP flood DoS attack"
+  },
+  "DOS-SYN_FLOOD": {
+    "color": "#e74c3c",
+    "icon": "\u26a1",
+    "desc": "SYN flood DoS attack"
+  },
+  "DOS-TCP_FLOOD": {
+    "color": "#e74c3c",
+    "icon": "\u26a1",
+    "desc": "TCP flood DoS attack"
+  },
+  "DOS-UDP_FLOOD": {
+    "color": "#e74c3c",
+    "icon": "\u26a1",
+    "desc": "UDP flood DoS attack"
+  },
+  "MIRAI-GREETH_FLOOD": {
+    "color": "#c0392b",
+    "icon": "\ud83e\udd16",
+    "desc": "Mirai botnet GRE flood"
+  },
+  "MIRAI-GREIP_FLOOD": {
+    "color": "#c0392b",
+    "icon": "\ud83e\udd16",
+    "desc": "Mirai botnet GRE/IP flood"
+  },
+  "MIRAI-UDPPLAIN": {
+    "color": "#c0392b",
+    "icon": "\ud83e\udd16",
+    "desc": "Mirai botnet UDP flood"
+  },
+  "MITM-ARPSPOOFING": {
+    "color": "#9b59b6",
+    "icon": "\ud83c\udfad",
+    "desc": "ARP spoofing MITM attack"
+  },
+  "RECON-HOSTDISCOVERY": {
+    "color": "#ffa502",
+    "icon": "\ud83d\udce1",
+    "desc": "Network host discovery"
+  },
+  "RECON-OSSCAN": {
+    "color": "#ffa502",
+    "icon": "\ud83d\udda5\ufe0f",
+    "desc": "OS fingerprinting scan"
+  },
+  "RECON-PINGSWEEP": {
+    "color": "#ffa502",
+    "icon": "\ud83d\udce1",
+    "desc": "ICMP ping sweep - host discovery"
+  },
+  "RECON-PORTSCAN": {
+    "color": "#ff6b81",
+    "icon": "\ud83d\udd0d",
+    "desc": "TCP port scan - service enum"
+  },
+  "SQLINJECTION": {
+    "color": "#ff4757",
+    "icon": "\ud83d\udc89",
+    "desc": "SQL injection attempt"
+  },
+  "UPLOADING_ATTACK": {
+    "color": "#ff6348",
+    "icon": "\ud83d\udce4",
+    "desc": "Malicious file upload"
+  },
+  "VULNERABILITYSCAN": {
+    "color": "#ffa502",
+    "icon": "\ud83d\udee1\ufe0f",
+    "desc": "Vulnerability scanner probe"
+  },
+  "XSS": {
+    "color": "#ff4757",
+    "icon": "\u26a1",
+    "desc": "Cross-site scripting (XSS)"
+  }
+}

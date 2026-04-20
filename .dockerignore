@@ -1,0 +1,45 @@
+.git
+.gitignore
+*.md
+*.ipynb
+__pycache__
+*.pyc
+*.pyo
+*.egg-info
+.venv
+venv
+env
+.DS_Store
+.env
+.vscode
+.idea
+*.log
+node_modules
+.pytest_cache
+.coverage
+htmlcov
+build
+dist
+*.egg
+.eggs
+*.pot
+*.mo
+*.db
+*.sqlite
+*.sqlite3
+.tox/
+.hypothesis/
+.mypy_cache/
+pytest_cache/
+instance/
+site-packages/
+dataset/
+merged/
+logs/
+
+# Exclude large files not needed for inference
+
+sc.py
+CyberSec.pdf
+step by step 2.txt
+step by step guide.txt
