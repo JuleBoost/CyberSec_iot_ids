@@ -1,7 +1,5 @@
 .git
 .gitignore
-*.md
-*.ipynb
 __pycache__
 *.pyc
 *.pyo
@@ -43,3 +41,7 @@ sc.py
 CyberSec.pdf
 step by step 2.txt
 step by step guide.txt
+*.pptx
+*.docx
+old ipynb+extra stuff/
+enhanced_data1.csv
