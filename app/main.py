@@ -4,7 +4,7 @@ from pydantic import BaseModel
 from typing import List, Dict
 import numpy as np, joblib, os, json
 
-app = FastAPI(title="IoT IDS Inference API", version="1.0")
+app = FastAPI(title="IoT IDS Inference API", version="2.0")
 
 SCALER_PATH = os.getenv("IDS_SCALER", "scaler.pkl")
 LE_PATH     = os.getenv("IDS_LE",     "label_encoder.pkl")
@@ -15,15 +15,14 @@ FEATURE_NAMES = scaler.feature_names_in_.tolist() if hasattr(scaler, "feature_na
 
 NEEDS_SCALING = {"lr": True, "mlp": True, "rf": False, "lgbm": False}
 
-# Load all available models at startup
+# Load models
 AVAILABLE_MODELS = {}
 model_files = {"lr": "lr_model.pkl", "rf": "rf_model.pkl", "lgbm": "lgbm_model.pkl"}
 for name, path in model_files.items():
     if os.path.exists(path):
         AVAILABLE_MODELS[name] = joblib.load(path)
 
-# MLP support
-MLP_MODEL = None
+# MLP
 if os.path.exists("mlp_model.pt"):
     try:
         import torch
@@ -47,7 +46,6 @@ if os.path.exists("mlp_model.pt"):
     except Exception:
         pass
 
-# Active model state
 STATE = {"model_type": os.getenv("IDS_MODEL_TYPE", "lgbm")}
 if STATE["model_type"] not in AVAILABLE_MODELS:
     STATE["model_type"] = list(AVAILABLE_MODELS.keys())[0]
@@ -59,7 +57,7 @@ with open("attack_info.json", "r") as f:
 
 class FlowRecord(BaseModel):
     features: Dict[str, float]
-    model_type: str = None  # optional override
+    model_type: str = None
 
 class Prediction(BaseModel):
     predicted_class: str
@@ -67,331 +65,584 @@ class Prediction(BaseModel):
     top3: List[Dict]
     model_used: str
 
+# ========== FINAL HTML WITH PERFECT CURSOR TRACKING ==========
 HTML_TEMPLATE = """<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>IoT IDS — Intrusion Detection System</title>
-<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet">
+<title>IoT IDS — Neural Threat Command</title>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <style>
-  :root {
-    --bg:#060a0f; --surface:#0d1117; --surface2:#161b22;
-    --border:#21262d; --accent:#00d4ff; --accent2:#00ff88;
-    --danger:#ff4757; --warn:#ffa502; --text:#e6edf3; --muted:#7d8590;
-    --font-mono:"Share Tech Mono",monospace; --font-ui:"Rajdhani",sans-serif;
-  }
-  * { margin:0; padding:0; box-sizing:border-box; }
-  body { background:var(--bg); color:var(--text); font-family:var(--font-ui); min-height:100vh; overflow-x:hidden; }
-  body::before {
-    content:""; position:fixed; inset:0; z-index:0; pointer-events:none;
-    background:
-      radial-gradient(ellipse 80% 50% at 20% 0%,rgba(0,212,255,.06) 0%,transparent 60%),
-      radial-gradient(ellipse 60% 40% at 80% 100%,rgba(0,255,136,.04) 0%,transparent 60%);
-  }
-  .scanline { position:fixed; inset:0; z-index:1; pointer-events:none;
-    background:repeating-linear-gradient(0deg,transparent,transparent 2px,rgba(0,0,0,.03) 2px,rgba(0,0,0,.03) 4px); }
-  header { position:relative; z-index:10; border-bottom:1px solid var(--border);
-    padding:16px 32px; display:flex; align-items:center; justify-content:space-between;
-    background:rgba(13,17,23,.9); backdrop-filter:blur(12px); }
-  .logo { display:flex; align-items:center; gap:12px; }
-  .logo-icon { width:36px; height:36px; border-radius:8px;
-    background:linear-gradient(135deg,var(--accent),var(--accent2));
-    display:flex; align-items:center; justify-content:center; font-size:18px; }
-  .logo-text { font-size:20px; font-weight:700; letter-spacing:2px; }
-  .logo-sub { font-family:var(--font-mono); font-size:10px; color:var(--muted); letter-spacing:1px; }
-  .header-right { display:flex; align-items:center; gap:16px; }
-  .header-status { display:flex; align-items:center; gap:8px;
-    font-family:var(--font-mono); font-size:12px; color:var(--accent2); }
-  .status-dot { width:8px; height:8px; border-radius:50%; background:var(--accent2);
-    box-shadow:0 0 8px var(--accent2); animation:pulse 2s infinite; }
-  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+/* Force hide default cursor on EVERYTHING */
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  cursor: none !important;
+}
+html, body {
+  height: 100%;
+  scroll-behavior: smooth;
+}
+body {
+  background-color: #030508;
+  color: #e0faff;
+  font-family: 'Share Tech Mono', monospace;
+  overflow-x: hidden;
+}
 
-  /* Model selector */
-  .model-selector { display:flex; align-items:center; gap:8px; }
-  .model-selector label { font-family:var(--font-mono); font-size:10px; color:var(--muted); letter-spacing:1px; }
-  .model-select {
-    background:var(--surface2); border:1px solid var(--accent);
-    border-radius:6px; color:var(--accent); font-family:var(--font-mono);
-    font-size:12px; padding:5px 10px; cursor:pointer; outline:none;
-    transition:all .2s; appearance:none; -webkit-appearance:none;
-    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2300d4ff'/%3E%3C/svg%3E");
-    background-repeat:no-repeat; background-position:right 8px center; padding-right:24px;
-  }
-  .model-select:hover { box-shadow:0 0 8px rgba(0,212,255,.3); }
-  .model-badge {
-    font-family:var(--font-mono); font-size:10px; padding:3px 8px;
-    border-radius:4px; border:1px solid; letter-spacing:1px;
-  }
-  .badge-lgbm { color:#00ff88; border-color:#00ff88; background:rgba(0,255,136,.08); }
-  .badge-rf   { color:#ffa502; border-color:#ffa502; background:rgba(255,165,2,.08); }
-  .badge-lr   { color:#00d4ff; border-color:#00d4ff; background:rgba(0,212,255,.08); }
-  .badge-mlp  { color:#ff6b9d; border-color:#ff6b9d; background:rgba(255,107,157,.08); }
+/* --- FIXED 3D BACKGROUND --- */
+#bgCanvas {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+}
 
-  .container { position:relative; z-index:5; max-width:1200px; margin:0 auto;
-    padding:32px 24px; display:grid; grid-template-columns:1fr 1fr; gap:24px; }
-  @media(max-width:900px){ .container{grid-template-columns:1fr} }
-  .card { background:var(--surface); border:1px solid var(--border);
-    border-radius:12px; padding:24px; position:relative; overflow:hidden; }
-  .card::before { content:""; position:absolute; top:0; left:0; right:0; height:1px;
-    background:linear-gradient(90deg,transparent,var(--accent),transparent); opacity:.5; }
-  .card-title { font-size:11px; font-weight:600; letter-spacing:3px; color:var(--muted);
-    text-transform:uppercase; margin-bottom:16px; display:flex; align-items:center; gap:8px; }
-  .card-title::before { content:""; width:3px; height:14px; border-radius:2px; background:var(--accent); }
-  .example-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:6px; max-height:400px; overflow-y:auto; }
-  .example-btn { background:var(--surface2); border:1px solid var(--border);
-    border-radius:6px; padding:8px 10px; cursor:pointer; transition:all .2s; text-align:left; }
-  .example-btn:hover { border-color:var(--accent); background:rgba(0,212,255,.05); }
-  .example-btn.active { border-color:var(--accent); background:rgba(0,212,255,.1); box-shadow:0 0 12px rgba(0,212,255,.15); }
-  .example-icon { font-size:16px; margin-bottom:2px; }
-  .example-name { font-family:var(--font-mono); font-size:9px; color:var(--accent); line-height:1.2; word-break:break-all; }
-  .example-desc { font-size:9px; color:var(--muted); margin-top:2px; line-height:1.2; }
-  .feature-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px;
-    max-height:300px; overflow-y:auto; scrollbar-width:thin; scrollbar-color:var(--border) transparent; }
-  .feature-row { display:flex; flex-direction:column; gap:3px; }
-  .feature-label { font-family:var(--font-mono); font-size:9px; color:var(--muted); }
-  .feature-input { background:var(--surface2); border:1px solid var(--border);
-    border-radius:6px; padding:6px 10px; color:var(--text);
-    font-family:var(--font-mono); font-size:11px; width:100%; transition:border-color .2s; outline:none; }
-  .feature-input:focus { border-color:var(--accent); }
-  .predict-btn { width:100%; padding:14px;
-    background:linear-gradient(135deg,var(--accent),var(--accent2));
-    border:none; border-radius:8px; color:#000; font-family:var(--font-ui);
-    font-size:16px; font-weight:700; letter-spacing:2px; cursor:pointer;
-    transition:all .2s; margin-top:16px; text-transform:uppercase; }
-  .predict-btn:hover { opacity:.9; transform:translateY(-1px); box-shadow:0 8px 24px rgba(0,212,255,.3); }
-  .predict-btn:disabled { opacity:.4; cursor:not-allowed; transform:none; }
-  #result { min-height:200px; display:flex; flex-direction:column; justify-content:center; }
-  .result-placeholder { text-align:center; color:var(--muted); font-family:var(--font-mono); font-size:13px; line-height:2; }
-  .result-main { text-align:center; animation:fadeIn .4s ease; }
-  @keyframes fadeIn { from{opacity:0;transform:translateY(8px)} to{opacity:1;transform:none} }
-  .result-label { font-family:var(--font-mono); font-size:11px; color:var(--muted);
-    letter-spacing:2px; text-transform:uppercase; margin-bottom:8px; }
-  .result-class { font-size:24px; font-weight:700; letter-spacing:1px; margin-bottom:4px; word-break:break-all; }
-  .result-desc { font-size:13px; color:var(--muted); margin-bottom:20px; }
-  .confidence-bar-wrap { background:var(--surface2); border-radius:4px; height:6px; margin-bottom:6px; overflow:hidden; }
-  .confidence-bar { height:100%; border-radius:4px;
-    background:linear-gradient(90deg,var(--accent),var(--accent2)); transition:width .6s ease; }
-  .confidence-label { display:flex; justify-content:space-between;
-    font-family:var(--font-mono); font-size:11px; color:var(--muted); margin-bottom:16px; }
-  .top3 { display:flex; flex-direction:column; gap:8px; margin-top:8px; }
-  .top3-item { display:flex; align-items:center; gap:10px;
-    background:var(--surface2); border-radius:6px; padding:8px 12px; }
-  .top3-rank { font-family:var(--font-mono); font-size:11px; color:var(--muted); width:16px; }
-  .top3-name { font-family:var(--font-mono); font-size:11px; flex:1; word-break:break-all; }
-  .top3-prob { font-family:var(--font-mono); font-size:12px; color:var(--accent); min-width:40px; text-align:right; }
-  .stats-bar { grid-column:1/-1; display:flex; gap:1px;
-    background:var(--border); border-radius:10px; overflow:hidden; margin-bottom:8px; }
-  .stat { flex:1; background:var(--surface); padding:14px 16px; text-align:center; }
-  .stat-val { font-size:20px; font-weight:700; color:var(--accent); font-family:var(--font-mono); }
-  .stat-key { font-size:10px; color:var(--muted); letter-spacing:2px; text-transform:uppercase; margin-top:2px; }
-  .class-count { font-family:var(--font-mono); font-size:11px; color:var(--muted); margin-bottom:12px; }
-  .model-used-tag { display:inline-block; margin-top:12px; font-family:var(--font-mono);
-    font-size:10px; padding:3px 8px; border-radius:4px; border:1px solid var(--border); color:var(--muted); }
-  ::-webkit-scrollbar { width:4px; }
-  ::-webkit-scrollbar-track { background:transparent; }
-  ::-webkit-scrollbar-thumb { background:var(--border); border-radius:2px; }
+/* --- GRID & SCANLINES (fixed) --- */
+.grid-floor {
+  position: fixed;
+  bottom: -10%;
+  left: -10%;
+  width: 120%;
+  height: 80vh;
+  background-image: 
+    linear-gradient(transparent 60%, rgba(0, 240, 255, 0.12) 100%),
+    repeating-linear-gradient(90deg, transparent, transparent 49px, rgba(0,240,255,0.06) 49px, rgba(0,240,255,0.06) 50px),
+    repeating-linear-gradient(0deg, transparent, transparent 49px, rgba(0,240,255,0.06) 49px, rgba(0,240,255,0.06) 50px);
+  transform: rotateX(75deg) translateZ(0);
+  transform-origin: top;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0.5;
+}
+.scanlines {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,240,255,0.02) 2px, rgba(0,240,255,0.02) 4px);
+}
+
+/* --- CUSTOM CURSOR (GPU accelerated, no transition lag) --- */
+#custom-cursor {
+  position: fixed;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(0,240,255,0.7), rgba(0,240,255,0.2));
+  box-shadow: 0 0 15px rgba(0,240,255,0.8), inset 0 0 8px rgba(0,240,255,0.5);
+  pointer-events: none;
+  z-index: 9999;
+  will-change: transform;
+  /* No transition! instant movement */
+  transform: translate3d(0, 0, 0);
+  /* margin offset for centering */
+  margin-left: -16px;
+  margin-top: -16px;
+  backdrop-filter: blur(2px);
+}
+#custom-cursor::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  background: #00f0ff;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 8px #00f0ff;
+}
+/* Hover effect – only size change, still instant */
+button:hover ~ #custom-cursor, .example-btn:hover ~ #custom-cursor, .model-select:hover ~ #custom-cursor {
+  width: 44px;
+  height: 44px;
+  margin-left: -22px;
+  margin-top: -22px;
+  background: radial-gradient(circle, rgba(0,255,157,0.8), rgba(0,240,255,0.3));
+}
+
+/* --- HEADER & rest of styles (unchanged) --- */
+header {
+  position: relative;
+  z-index: 20;
+  border-bottom: 2px solid #00f0ff;
+  padding: 0 40px;
+  height: 90px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: linear-gradient(180deg, rgba(0,240,255,0.08), transparent);
+}
+.logo { display: flex; align-items: center; gap: 20px; }
+.logo-shield {
+  width: 55px; height: 55px; display: flex; align-items: center; justify-content: center;
+  font-size: 30px; border-radius: 8px;
+  background: rgba(0,240,255,0.15);
+  border: 2px solid #00f0ff;
+  box-shadow: 0 0 12px rgba(0,240,255,0.6);
+  animation: pulseLogo 1.5s infinite alternate;
+}
+@keyframes pulseLogo { to { transform: scale(1.03); box-shadow: 0 0 20px rgba(0,240,255,0.8); } }
+.logo-text { font-family: 'Orbitron', sans-serif; font-size: 34px; font-weight: 900; letter-spacing: 5px; color: #fff; text-shadow: 0 0 8px #00f0ff; }
+.logo-sub { font-size: 14px; color: #ff00e5; letter-spacing: 6px; text-shadow: 0 0 6px #ff00e5; }
+
+.header-right { display: flex; align-items: center; gap: 30px; }
+.model-select {
+  background: rgba(0, 0, 0, 0.8); border: 2px solid #ff00e5;
+  border-radius: 4px; color: #ff00e5; font-family: 'Share Tech Mono', monospace;
+  font-size: 16px; padding: 10px 20px; cursor: pointer;
+}
+.online-pill {
+  display: flex; align-items: center; gap: 12px; background: rgba(0,255,157,0.1);
+  border: 2px solid #00ff9d; border-radius: 5px; padding: 10px 20px;
+}
+.status-dot { width: 12px; height: 12px; border-radius: 50%; background: #00ff9d; box-shadow: 0 0 8px #00ff9d; animation: blip 1s infinite alternate; }
+@keyframes blip { to { opacity: 0.3; transform: scale(0.8); } }
+.online-txt { font-family: 'Orbitron', sans-serif; font-size: 14px; font-weight: 700; color: #00ff9d; letter-spacing: 3px; }
+
+.stats-strip {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  border-bottom: 1px solid rgba(0,240,255,0.3);
+  background: rgba(0, 0, 0, 0.6);
+}
+.stat-card { flex: 1; padding: 20px 30px; display: flex; align-items: center; gap: 20px; border-right: 1px solid rgba(0,240,255,0.3); }
+.stat-icon { font-size: 35px; color: #00f0ff; text-shadow: 0 0 8px #00f0ff; }
+.stat-val { font-family: 'Orbitron', sans-serif; font-size: 32px; font-weight: 900; color: #fff; text-shadow: 0 0 8px #00f0ff; }
+.stat-lbl { font-size: 14px; color: rgba(255,255,255,0.7); letter-spacing: 2px; text-transform: uppercase; margin-top: 4px; }
+
+.container {
+  position: relative;
+  z-index: 10;
+  max-width: 1600px;
+  margin: 0 auto;
+  padding: 40px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 40px;
+  align-items: start;
+}
+.card {
+  background: rgba(4, 10, 20, 0.85);
+  border: 1px solid #00f0ff;
+  padding: 30px;
+  box-shadow: 0 0 10px rgba(0,240,255,0.1);
+}
+.card-title {
+  font-family: 'Orbitron', sans-serif;
+  font-size: 18px;
+  letter-spacing: 5px;
+  color: #00f0ff;
+  text-transform: uppercase;
+  margin-bottom: 25px;
+  border-bottom: 1px solid rgba(0,240,255,0.3);
+  padding-bottom: 10px;
+}
+
+.example-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 12px;
+  max-height: 350px;
+  overflow-y: auto;
+  padding-right: 10px;
+}
+.example-btn {
+  background: rgba(0,240,255,0.05);
+  border: 1px solid rgba(0,240,255,0.3);
+  padding: 15px;
+  cursor: pointer;
+  transition: 0.1s linear;
+  text-align: center;
+}
+.example-btn:hover { background: rgba(0,240,255,0.2); transform: scale(1.02); }
+.example-btn.active { background: rgba(255,0,229,0.2); border-color: #ff00e5; }
+.ex-icon { font-size: 24px; margin-bottom: 10px; }
+.ex-name { font-size: 14px; font-weight: bold; color: #fff; }
+
+.feature-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 15px;
+  max-height: 250px;
+  overflow-y: auto;
+  margin-bottom: 20px;
+  padding-right: 10px;
+}
+.feature-input {
+  background: rgba(0, 0, 0, 0.7);
+  border: 1px solid rgba(0,240,255,0.5);
+  padding: 12px;
+  color: #00f0ff;
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 16px;
+  width: 100%;
+  outline: none;
+}
+.feature-input:focus { border-color: #ff00e5; color: #fff; }
+.feature-label { font-size: 12px; color: rgba(255,255,255,0.6); letter-spacing: 1px; text-transform: uppercase; margin-bottom: 5px; display: block; }
+
+.predict-btn {
+  width: 100%;
+  padding: 20px;
+  background: rgba(0,240,255,0.1);
+  border: 2px solid #00f0ff;
+  color: #00f0ff;
+  font-family: 'Orbitron', sans-serif;
+  font-size: 20px;
+  font-weight: 900;
+  letter-spacing: 4px;
+  cursor: pointer;
+  transition: 0.2s;
+  text-transform: uppercase;
+}
+.predict-btn:hover { background: #00f0ff; color: #000; box-shadow: 0 0 15px #00f0ff; }
+.predict-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+#resultCard { min-height: 700px; display: flex; flex-direction: column; }
+#result { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+.placeholder { text-align: center; }
+.placeholder-icon { font-size: 80px; color: rgba(0,240,255,0.2); animation: pulseLogo 2s infinite; }
+.placeholder-txt { font-size: 18px; color: rgba(0,240,255,0.5); letter-spacing: 2px; margin-top: 20px; }
+
+.scanning-wrap { text-align: center; }
+.scan-radar {
+  width: 140px;
+  height: 140px;
+  border: 3px solid rgba(0,240,255,0.4);
+  border-radius: 50%;
+  margin: 0 auto 30px;
+  position: relative;
+  overflow: hidden;
+}
+.scan-radar::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 70%;
+  height: 70%;
+  background: linear-gradient(45deg, transparent 50%, #00f0ff 100%);
+  transform-origin: 0% 0%;
+  animation: radarSpin 0.8s linear infinite;
+}
+@keyframes radarSpin { 100% { transform: rotate(360deg); } }
+.scan-txt { font-family: 'Orbitron', sans-serif; font-size: 22px; color: #00f0ff; letter-spacing: 8px; animation: blink 0.6s infinite alternate; }
+@keyframes blink { to { opacity: 0.4; } }
+
+.threat-badge {
+  display: inline-block;
+  font-family: 'Orbitron', sans-serif;
+  font-size: 18px;
+  letter-spacing: 5px;
+  padding: 12px 28px;
+  border: 2px solid;
+  margin-bottom: 30px;
+  text-transform: uppercase;
+}
+.threat-badge.benign { color: #00ff9d; border-color: #00ff9d; }
+.threat-badge.attack { color: #ff003c; border-color: #ff003c; animation: warningShake 0.3s infinite alternate; }
+@keyframes warningShake { from { transform: translateX(-2px); } to { transform: translateX(2px); } }
+
+.result-class { font-family: 'Orbitron', sans-serif; font-size: 40px; font-weight: 900; letter-spacing: 3px; margin-bottom: 15px; text-transform: uppercase; }
+.result-desc { font-size: 18px; color: #fff; margin-bottom: 40px; opacity: 0.9; }
+
+.conf-pct { font-family: 'Orbitron', sans-serif; font-size: 32px; }
+.conf-track { height: 12px; background: rgba(0,0,0,0.8); border: 1px solid rgba(255,255,255,0.2); margin-top: 10px; margin-bottom: 40px; }
+.conf-fill { height: 100%; transition: width 0.8s cubic-bezier(0.2, 0.9, 0.4, 1.1); }
+
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: rgba(0,0,0,0.5); }
+::-webkit-scrollbar-thumb { background: #00f0ff; border-radius: 3px; }
 </style>
 </head>
 <body>
-<div class="scanline"></div>
+
+<div id="bgCanvas"></div>
+<div class="grid-floor"></div>
+<div class="scanlines"></div>
+<div id="custom-cursor"></div>
+
 <header>
   <div class="logo">
-    <div class="logo-icon">&#128737;</div>
+    <div class="logo-shield">🛡️</div>
     <div>
-      <div class="logo-text">IoT IDS</div>
-      <div class="logo-sub">INTRUSION DETECTION SYSTEM &middot; CICIoT2023</div>
+      <div class="logo-text">IDS COMMAND</div>
+      <div class="logo-sub">NEURAL THREAT ANALYSIS</div>
     </div>
   </div>
   <div class="header-right">
-    <div class="model-selector">
-      <label>MODEL</label>
-      <select class="model-select" id="modelSelect" onchange="switchModel(this.value)">
-        __MODEL_OPTIONS__
-      </select>
-    </div>
-    <div class="header-status">
+    <select class="model-select" id="modelSelect" onchange="switchModel(this.value)">__MODEL_OPTIONS__</select>
+    <div class="online-pill">
       <div class="status-dot"></div>
-      <span id="modelBadge">ONLINE</span>
+      <span class="online-txt" id="modelBadge">ACTIVE</span>
     </div>
   </div>
 </header>
+
+<div class="stats-strip">
+  <div class="stat-card"><div class="stat-icon">⚡</div><div><div class="stat-val" id="nclasses">--</div><div class="stat-lbl">Attack Classes</div></div></div>
+  <div class="stat-card"><div class="stat-icon">📡</div><div><div class="stat-val" id="nfeatures">--</div><div class="stat-lbl">Features</div></div></div>
+  <div class="stat-card"><div class="stat-icon">🔍</div><div><div class="stat-val" id="predcount">0</div><div class="stat-lbl">Scans</div></div></div>
+</div>
+
 <div class="container">
-  <div class="stats-bar">
-    <div class="stat"><div class="stat-val" id="nclasses">--</div><div class="stat-key">Attack Classes</div></div>
-    <div class="stat"><div class="stat-val" id="nfeatures">--</div><div class="stat-key">Features</div></div>
-    <div class="stat"><div class="stat-val" id="modelType">--</div><div class="stat-key">Model</div></div>
-    <div class="stat"><div class="stat-val" id="predcount">0</div><div class="stat-key">Predictions</div></div>
-  </div>
-  <div>
-    <div class="card" style="margin-bottom:16px">
-      <div class="card-title">Load Example Traffic (1 per class)</div>
-      <div class="class-count" id="classCount"></div>
+  <div style="display:flex; flex-direction:column; gap: 40px">
+    <div class="card">
+      <div class="card-title">TRAFFIC PAYLOAD INJECTION</div>
       <div class="example-grid" id="exampleGrid"></div>
     </div>
     <div class="card">
-      <div class="card-title">Network Flow Features</div>
+      <div class="card-title">LIVE TELEMETRY OVERRIDE</div>
       <div class="feature-grid" id="featureGrid"></div>
-      <button class="predict-btn" id="predictBtn" onclick="runPredict()">
-        &#9654;&nbsp; ANALYZE TRAFFIC
-      </button>
+      <button class="predict-btn" id="predictBtn" onclick="runPredict()">EXECUTE THREAT SCAN</button>
     </div>
   </div>
-  <div class="card" style="display:flex;flex-direction:column;">
-    <div class="card-title">Detection Result</div>
+  <div class="card" id="resultCard">
+    <div class="card-title">ANALYSIS OUTPUT TERMINAL</div>
     <div id="result">
-      <div class="result-placeholder">
-        Select an example or enter features<br>then click ANALYZE TRAFFIC
+      <div class="placeholder">
+        <div class="placeholder-icon">📟</div>
+        <div class="placeholder-txt">AWAITING DATALINK...<br>INJECT PAYLOAD TO COMMENCE SCAN.</div>
       </div>
     </div>
   </div>
 </div>
-<script>
-var EXAMPLES      = __EXAMPLES_JSON__;
-var ATTACK_INFO   = __ATTACK_INFO_JSON__;
-var CLASSES       = __CLASSES_JSON__;
-var ACTIVE_MODEL  = "__ACTIVE_MODEL__";
-var N_FEATURES    = __N_FEATURES__;
 
-document.getElementById("nclasses").textContent  = CLASSES.length;
-document.getElementById("nfeatures").textContent = N_FEATURES;
-document.getElementById("modelType").textContent = ACTIVE_MODEL.toUpperCase();
-document.getElementById("modelBadge").textContent = "ONLINE · " + ACTIVE_MODEL.toUpperCase();
+<script>
+// ========== THREE.JS BACKGROUND (unchanged) ==========
+(function initThree() {
+  const container = document.getElementById('bgCanvas');
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x030508);
+  const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 1000);
+  camera.position.set(0, 4, 18);
+  camera.lookAt(0, 0, 0);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(window.devicePixelRatio);
+  container.appendChild(renderer.domElement);
+  const knotGeo = new THREE.TorusKnotGeometry(2.2, 0.45, 180, 24, 3, 4);
+  const knotMat = new THREE.MeshStandardMaterial({ color: 0x00d4ff, emissive: 0x004466, roughness: 0.3, metalness: 0.8 });
+  const knot = new THREE.Mesh(knotGeo, knotMat);
+  scene.add(knot);
+  const wireMat = new THREE.MeshBasicMaterial({ color: 0x00ff9d, wireframe: true, transparent: true, opacity: 0.25 });
+  const knotWire = new THREE.Mesh(knotGeo, wireMat);
+  scene.add(knotWire);
+  const orbGroup = [];
+  const orbGeo = new THREE.SphereGeometry(0.25, 8, 8);
+  for (let i = 0; i < 40; i++) {
+    const mat = new THREE.MeshStandardMaterial({ color: 0xff00e5, emissive: 0x330033 });
+    const orb = new THREE.Mesh(orbGeo, mat);
+    orb.position.x = (Math.random() - 0.5) * 20;
+    orb.position.y = (Math.random() - 0.5) * 12;
+    orb.position.z = (Math.random() - 0.5) * 15 - 5;
+    orb.userData = { speedX: (Math.random() - 0.5) * 0.008, speedY: (Math.random() - 0.5) * 0.008, speedZ: (Math.random() - 0.5) * 0.008 };
+    scene.add(orb);
+    orbGroup.push(orb);
+  }
+  const ambient = new THREE.AmbientLight(0x222222);
+  scene.add(ambient);
+  const light1 = new THREE.PointLight(0x00d4ff, 0.8, 30);
+  light1.position.set(4, 5, 6);
+  scene.add(light1);
+  const light2 = new THREE.PointLight(0xff00e5, 0.6, 30);
+  light2.position.set(-3, 4, 5);
+  scene.add(light2);
+  let time = 0;
+  function animate() {
+    requestAnimationFrame(animate);
+    time += 0.008;
+    knot.rotation.x = time * 0.4;
+    knot.rotation.y = time * 0.6;
+    knotWire.rotation.x = time * 0.4;
+    knotWire.rotation.y = time * 0.6;
+    orbGroup.forEach(orb => {
+      orb.position.x += orb.userData.speedX;
+      orb.position.y += orb.userData.speedY;
+      orb.position.z += orb.userData.speedZ;
+      if (Math.abs(orb.position.x) > 12) orb.userData.speedX *= -1;
+      if (Math.abs(orb.position.y) > 8) orb.userData.speedY *= -1;
+      if (Math.abs(orb.position.z) > 12) orb.userData.speedZ *= -1;
+      orb.rotation.x += 0.02;
+      orb.rotation.y += 0.03;
+    });
+    camera.position.x += (0 - camera.position.x) * 0.02;
+    camera.position.y += (0 - camera.position.y) * 0.02;
+    camera.lookAt(0, 0, 0);
+    renderer.render(scene, camera);
+  }
+  animate();
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+})();
+
+// ========== PERFECT CURSOR TRACKING (GPU accelerated) ==========
+const cursor = document.getElementById('custom-cursor');
+function updateCursor(e) {
+  // Use transform3d for smooth GPU movement, no layout thrashing
+  cursor.style.transform = `translate3d(${e.clientX}px, ${e.clientY}px, 0)`;
+}
+document.addEventListener('mousemove', updateCursor);
+
+// Hover effect (size change) – no transition, instant
+const interactive = document.querySelectorAll('button, .example-btn, .model-select');
+interactive.forEach(el => {
+  el.addEventListener('mouseenter', () => {
+    cursor.style.width = '44px';
+    cursor.style.height = '44px';
+    cursor.style.marginLeft = '-22px';
+    cursor.style.marginTop = '-22px';
+  });
+  el.addEventListener('mouseleave', () => {
+    cursor.style.width = '32px';
+    cursor.style.height = '32px';
+    cursor.style.marginLeft = '-16px';
+    cursor.style.marginTop = '-16px';
+  });
+});
+
+// ========== APP LOGIC (unchanged) ==========
+var EXAMPLES = __EXAMPLES_JSON__;
+var ATTACK_INFO = __ATTACK_INFO_JSON__;
+var CLASSES = __CLASSES_JSON__;
+var ACTIVE_MODEL = "__ACTIVE_MODEL__";
+var N_FEATURES = __N_FEATURES__;
+var predCount = 0, currentFeatures = {};
+
+function countUp(el, target) {
+  let cur = 0, inc = target / 45;
+  let iv = setInterval(() => {
+    cur += inc;
+    if (cur >= target) { cur = target; clearInterval(iv); }
+    el.textContent = Math.floor(cur);
+  }, 16);
+}
+countUp(document.getElementById("nclasses"), CLASSES.length);
+countUp(document.getElementById("nfeatures"), N_FEATURES);
 document.getElementById("modelSelect").value = ACTIVE_MODEL;
 
-var predCount = 0;
-var currentFeatures = {};
-
-// Build example buttons
 var exGrid = document.getElementById("exampleGrid");
 var sortedClasses = Object.keys(EXAMPLES).sort();
-sortedClasses.forEach(function(name) {
-  var info = ATTACK_INFO[name] || {icon:"⚠️", desc:"Unknown", color:"#ffa502"};
-  var btn  = document.createElement("div");
+sortedClasses.forEach(name => {
+  let info = ATTACK_INFO[name] || { icon: "⚠️" };
+  let btn = document.createElement("div");
   btn.className = "example-btn";
   btn.id = "ex_" + name.replace(/[^a-zA-Z0-9]/g, "_");
-  btn.innerHTML =
-    '<div class="example-icon">' + (info.icon || "⚠️") + '</div>' +
-    '<div class="example-name">' + name + '</div>' +
-    '<div class="example-desc">' + (info.desc || "").substring(0, 30) + '</div>';
-  btn.addEventListener("click", function(){ loadExample(name); });
+  btn.innerHTML = `<div class="ex-icon">${info.icon || "⚠️"}</div><div class="ex-name">${name}</div>`;
+  btn.addEventListener("click", () => loadExample(name));
   exGrid.appendChild(btn);
 });
-document.getElementById("classCount").textContent = "Showing " + Object.keys(EXAMPLES).length + " classes";
 
 function buildInputs(features) {
-  var fg = document.getElementById("featureGrid");
+  let fg = document.getElementById("featureGrid");
   fg.innerHTML = "";
   currentFeatures = {};
-  Object.keys(features).forEach(function(k) {
-    var v = features[k];
+  Object.keys(features).forEach(k => {
+    let v = features[k];
     currentFeatures[k] = v;
-    var row = document.createElement("div");
-    row.className = "feature-row";
-    var lbl = document.createElement("label");
-    lbl.className = "feature-label";
-    lbl.textContent = k;
-    var inp = document.createElement("input");
-    inp.className = "feature-input";
-    inp.type = "number";
-    inp.id = "feat_" + k;
-    inp.value = v;
-    inp.step = "any";
-    (function(key){ inp.addEventListener("change", function(){ currentFeatures[key] = parseFloat(this.value) || 0; }); })(k);
-    row.appendChild(lbl);
-    row.appendChild(inp);
-    fg.appendChild(row);
+    let wrap = document.createElement("div");
+    wrap.innerHTML = `
+      <label class="feature-label">${k.replace(/_/g, ' ')}</label>
+      <input type="number" class="feature-input" id="feat_${k}" value="${v}" step="any">
+    `;
+    let inp = wrap.querySelector('input');
+    inp.addEventListener("change", () => { currentFeatures[k] = parseFloat(inp.value) || 0; });
+    fg.appendChild(wrap);
   });
 }
 
 function loadExample(name) {
-  document.querySelectorAll(".example-btn").forEach(function(b){ b.classList.remove("active"); });
-  var safeId = "ex_" + name.replace(/[^a-zA-Z0-9]/g, "_");
-  var btn = document.getElementById(safeId);
+  document.querySelectorAll(".example-btn").forEach(b => b.classList.remove("active"));
+  let btn = document.getElementById("ex_" + name.replace(/[^a-zA-Z0-9]/g, "_"));
   if (btn) btn.classList.add("active");
   buildInputs(EXAMPLES[name]);
 }
+if (sortedClasses.length) loadExample(sortedClasses[0]);
 
-if (sortedClasses.length > 0) loadExample(sortedClasses[0]);
-
-async function switchModel(modelType) {
+async function switchModel(m) {
   try {
-    var res = await fetch("/switch-model", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({model_type: modelType})
-    });
-    var data = await res.json();
-    if (data.active_model) {
-      ACTIVE_MODEL = data.active_model;
-      document.getElementById("modelType").textContent = ACTIVE_MODEL.toUpperCase();
-      document.getElementById("modelBadge").textContent = "ONLINE · " + ACTIVE_MODEL.toUpperCase();
-      // flash the status dot
-      var dot = document.querySelector(".status-dot");
-      dot.style.background = "#ffa502";
-      setTimeout(function(){ dot.style.background = "var(--accent2)"; }, 600);
-    }
-  } catch(e) {
-    alert("Failed to switch model: " + e.message);
-  }
+    let res = await fetch("/switch-model", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ model_type: m }) });
+    let d = await res.json();
+    if (d.active_model) ACTIVE_MODEL = d.active_model;
+  } catch(e) { console.error(e); }
 }
 
 async function runPredict() {
-  var btn = document.getElementById("predictBtn");
+  let btn = document.getElementById("predictBtn");
   btn.disabled = true;
-  btn.textContent = "ANALYZING...";
-
-  Object.keys(currentFeatures).forEach(function(k) {
-    var el = document.getElementById("feat_" + k);
+  btn.textContent = 'SCANNING...';
+  document.getElementById("result").innerHTML = `
+    <div class="scanning-wrap">
+      <div class="scan-radar"></div>
+      <div class="scan-txt">ANALYZING PACKETS</div>
+    </div>`;
+  
+  Object.keys(currentFeatures).forEach(k => {
+    let el = document.getElementById("feat_"+k);
     if (el) currentFeatures[k] = parseFloat(el.value) || 0;
   });
-
+  
+  await new Promise(resolve => setTimeout(resolve, 2000));
+  
   try {
-    var res = await fetch("/predict", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({features: currentFeatures})
-    });
-    var data = await res.json();
-    if (!res.ok) throw new Error(data.detail || "Server error");
+    let res = await fetch("/predict", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ features: currentFeatures }) });
+    let data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "Server Error");
     showResult(data);
     predCount++;
     document.getElementById("predcount").textContent = predCount;
   } catch(e) {
-    document.getElementById("result").innerHTML =
-      '<div style="text-align:center;color:#ff4757;font-family:var(--font-mono)">' +
-      '&#10007; ERROR<br><small style="color:var(--muted)">' + e.message + '</small></div>';
+    document.getElementById("result").innerHTML = `<div style="text-align:center;color:#ff003c;font-size:22px;">ERROR: ${e.message}</div>`;
   }
   btn.disabled = false;
-  btn.innerHTML = "&#9654;&nbsp; ANALYZE TRAFFIC";
+  btn.textContent = 'EXECUTE THREAT SCAN';
 }
 
 function showResult(data) {
-  var info = ATTACK_INFO[data.predicted_class] || {color:"#ffa502", icon:"⚠️", desc:"Unknown pattern"};
-  var pct = Math.round(data.confidence * 100);
-  var top3html = data.top3.map(function(t, i) {
-    var p = Math.round(t.prob * 100);
-    return '<div class="top3-item">' +
-      '<span class="top3-rank">#' + (i+1) + '</span>' +
-      '<span class="top3-name">' + t.class + '</span>' +
-      '<span class="top3-prob">' + p + '%</span></div>';
-  }).join("");
-
-  document.getElementById("result").innerHTML =
-    '<div class="result-main">' +
-      '<div class="result-label">DETECTED THREAT</div>' +
-      '<div class="result-class" style="color:' + info.color + '">' + info.icon + ' ' + data.predicted_class + '</div>' +
-      '<div class="result-desc">' + info.desc + '</div>' +
-      '<div class="confidence-label"><span>Confidence</span><span>' + pct + '%</span></div>' +
-      '<div class="confidence-bar-wrap"><div class="confidence-bar" style="width:' + pct + '%;background:' + info.color + '"></div></div>' +
-      '<div style="font-size:11px;color:var(--muted);letter-spacing:2px;margin:16px 0 8px">TOP 3 PREDICTIONS</div>' +
-      '<div class="top3">' + top3html + '</div>' +
-      '<div class="model-used-tag">via ' + data.model_used.toUpperCase() + '</div>' +
-    '</div>';
+  let info = ATTACK_INFO[data.predicted_class] || { icon: "⚠️", desc: "Unknown anomaly detected." };
+  let isBenign = data.predicted_class.toUpperCase().includes("BENIGN");
+  let pct = Math.round(data.confidence * 100);
+  let confColor, confGlow;
+  if (pct >= 80) { confColor = "#ff003c"; confGlow = "rgba(255,0,60,0.8)"; }
+  else if (pct >= 50) { confColor = "#ffea00"; confGlow = "rgba(255,234,0,0.7)"; }
+  else { confColor = "#00ff9d"; confGlow = "rgba(0,255,157,0.6)"; }
+  let threatClass = isBenign ? "benign" : "attack";
+  let threatText = isBenign ? "SYSTEM SECURE : NO THREAT" : "THREAT DETECTED";
+  let html = `<div>
+    <div class="threat-badge ${threatClass}">${threatText}</div>
+    <div class="result-class" style="color:${confColor}; text-shadow: 0 0 15px ${confGlow}">${data.predicted_class}</div>
+    <div class="result-desc">${info.desc || ""}</div>
+    <div style="font-size:13px; letter-spacing:2px;">CONFIDENCE MATRIX</div>
+    <div class="conf-pct" style="color:${confColor}">${pct}%</div>
+    <div class="conf-track"><div class="conf-fill" style="width:${pct}%; background:${confColor}; box-shadow:0 0 8px ${confGlow}"></div></div>`;
+  if (data.top3 && data.top3.length) {
+    html += `<div style="margin-top:35px; border-top:1px solid rgba(0,240,255,0.3); padding-top:18px;">
+      <div style="margin-bottom:12px; letter-spacing:2px;">SECONDARY VECTORS</div>`;
+    data.top3.forEach(item => {
+      let p = Math.round((item.prob || 0) * 100);
+      html += `<div style="display:flex; justify-content:space-between; margin-bottom:8px;"><span>${item.class}</span><span style="color:#00f0ff">${p}%</span></div>`;
+    });
+    html += `</div>`;
+  }
+  html += `</div>`;
+  document.getElementById("result").innerHTML = html;
 }
 </script>
 </body>
-</html>"""
+</html>
+"""
 
 class SwitchModel(BaseModel):
     model_type: str
@@ -410,14 +661,8 @@ def get_models():
 @app.get("/", response_class=HTMLResponse)
 def root():
     n_features = len(FEATURE_NAMES) if FEATURE_NAMES else len(list(EXAMPLES.values())[0])
-    
-    # Build model options for dropdown
-    model_labels = {"lgbm": "LightGBM", "rf": "Random Forest", "lr": "Logistic Regression", "mlp": "MLP Neural Net"}
-    options_html = ""
-    for m in AVAILABLE_MODELS.keys():
-        selected = 'selected' if m == STATE["model_type"] else ''
-        options_html += f'<option value="{m}" {selected}>{model_labels.get(m, m.upper())}</option>'
-
+    model_labels = {"lgbm": "LightGBM", "rf": "Random Forest", "lr": "Logistic Regression", "mlp": "Deep Neural Net"}
+    options_html = "".join(f'<option value="{m}" {"selected" if m==STATE["model_type"] else ""}>{model_labels.get(m, m.upper())}</option>' for m in AVAILABLE_MODELS)
     html = HTML_TEMPLATE
     html = html.replace("__MODEL_OPTIONS__", options_html)
     html = html.replace("__EXAMPLES_JSON__", json.dumps(EXAMPLES))
@@ -433,9 +678,10 @@ def health():
 
 @app.post("/predict", response_model=Prediction)
 def run_predict(record: FlowRecord):
-    model_type = record.model_type if record.model_type and record.model_type in AVAILABLE_MODELS else STATE["model_type"]
+    model_type = record.model_type or STATE["model_type"]
+    if model_type not in AVAILABLE_MODELS:
+        raise HTTPException(400, f"Model {model_type} not loaded")
     clf = AVAILABLE_MODELS[model_type]
-
     if FEATURE_NAMES:
         try:
             x = np.array([[record.features.get(f, 0.0) for f in FEATURE_NAMES]])
@@ -443,9 +689,7 @@ def run_predict(record: FlowRecord):
             raise HTTPException(422, f"Feature error: {e}")
     else:
         x = np.array([list(record.features.values())])
-
     x_scaled = scaler.transform(x)
-
     if model_type == "mlp":
         import torch
         with torch.no_grad():
@@ -456,9 +700,7 @@ def run_predict(record: FlowRecord):
         inp = x_scaled if NEEDS_SCALING.get(model_type, False) else x
         pred_idx = int(clf.predict(inp)[0])
         proba = clf.predict_proba(inp)[0]
-
     pred_class = le.inverse_transform([pred_idx])[0]
     top3_idx = np.argsort(proba)[::-1][:3]
     top3 = [{"class": le.inverse_transform([i])[0], "prob": round(float(proba[i]), 4)} for i in top3_idx]
-
     return Prediction(predicted_class=pred_class, confidence=round(float(proba[pred_idx]), 4), top3=top3, model_used=model_type)
