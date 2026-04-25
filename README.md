@@ -72,7 +72,7 @@ CyberSec/
 docker run -p 8000:8000 juleboost/iot-ids:latest
 
 # Open browser
-# http://localhost:8000
+# http://127.0.0.1:8000
 ```
 
 ### Option 2: Local Python (Manual Setup)
@@ -98,13 +98,81 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
 #### Access the Web Interface
 Open your browser:
 ```
-http://localhost:8000
+http://127.0.0.1:8000
 ```
 
 Auto-generated API docs:
 ```
-http://localhost:8000/docs
+http://127.0.0.1:8000/docs
 ```
+
+---
+
+## 🛠️ Troubleshooting — "Could not import module app.main"
+
+If uvicorn can't find the app, try these fixes in order:
+
+### Fix 1 — Wrong directory (most common)
+You must run uvicorn from the `CyberSec/` root, **not** from inside `app/`.
+```bash
+# ✅ Correct
+cd CyberSec
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+
+# ❌ Wrong — running from inside app/ will fail
+cd CyberSec/app
+uvicorn app.main:app ...
+```
+
+### Fix 2 — Use `python -m uvicorn` instead
+Some Python/uvicorn version combinations resolve modules differently. This form is more reliable:
+```bash
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+### Fix 3 — Virtual environment
+If you're not using a venv, packages may be missing or shadowed by system Python. Create and activate one:
+```bash
+# Create venv
+python -m venv venv
+
+# Activate (Windows)
+venv\Scripts\activate
+
+# Activate (Mac/Linux)
+source venv/bin/activate
+
+# Install dependencies
+pip install -r requirements-inference.txt
+
+# Launch
+uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+### Fix 4 — Explicit Python path
+If you have multiple Python versions installed, make sure uvicorn and your packages are on the same Python:
+```bash
+# Check which python is being used
+python --version
+where python      # Windows
+which python      # Mac/Linux
+
+# Run with explicit python (replace with your actual path if needed)
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+### Fix 5 — Missing model files
+The server needs these files in `CyberSec/` to start:
+```
+scaler.pkl
+label_encoder.pkl
+lgbm_model.pkl
+rf_model.pkl
+lr_model.pkl
+examples.json
+attack_info.json
+```
+If any are missing, run the full notebook (`iot_ids_pipeline New V2.ipynb`) first to generate them, or copy them from the original machine.
 
 ---
 
@@ -130,7 +198,7 @@ features = {
 }
 
 response = requests.post(
-    'http://localhost:8000/predict',
+    'http://127.0.0.1:8000/predict',
     json={'features': features}
 )
 
@@ -144,10 +212,10 @@ print(f"Top 3: {prediction['top3']}")
 
 ```bash
 # Health check
-curl http://localhost:8000/health
+curl http://127.0.0.1:8000/health
 
 # Prediction (requires valid JSON with all features)
-curl -X POST http://localhost:8000/predict \
+curl -X POST http://127.0.0.1:8000/predict \
   -H "Content-Type: application/json" \
   -d '{"features": {...}}'
 ```
@@ -187,7 +255,7 @@ curl -X POST http://localhost:8000/predict \
 - Confusion matrices saved for analysis
 
 ### Step 7: FastAPI Inference Endpoint
-- Interactive web UI at `localhost:8000`
+- Interactive web UI at `127.0.0.1:8000`
 - Real examples (1 per class) loaded from training data
 - Supports all 4 models via live UI dropdown selector
 
